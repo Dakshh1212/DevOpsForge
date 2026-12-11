@@ -22,6 +22,7 @@ pipeline {
                     node --version
                     npm --version
                     git --version
+                    docker --version
                 '''
             }
         }
@@ -42,16 +43,17 @@ pipeline {
                 }
             }
         }
+
         stage('Build Docker Image') {
             steps {
                 sh '''
-                docker build \
-                -t devopsforge:${BUILD_NUMBER} \
-                -t devopsforge:latest \
-                ./application
-        '''
-    }
-}
+                    docker build \
+                        -t devopsforge:${BUILD_NUMBER} \
+                        -t devopsforge:latest \
+                        ./application
+                '''
+            }
+        }
     }
 
     post {
