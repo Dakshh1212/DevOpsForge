@@ -191,6 +191,53 @@ pipeline {
                 '''
             }
         }
+
+        stage('Verify Application Health') {
+            steps {
+                sh '''
+                    set -eu
+
+                    PORT=18080
+                    LOG_FILE=$(mktemp)
+
+                    kubectl port-forward \
+                        --address 127.0.0.1 \
+                        service/devopsforge-service \
+                        "$PORT:3000" >"$LOG_FILE" 2>&1 &
+
+                    PF_PID=$!
+
+                    cleanup() {
+                        kill "$PF_PID" 2>/dev/null || true
+                        wait "$PF_PID" 2>/dev/null || true
+                        rm -f "$LOG_FILE"
+                    }
+                    trap cleanup EXIT
+
+                    echo "Waiting for application health..."
+
+                    READY=0
+                    for i in $(seq 1 20); do
+                        if curl -fsS \
+                            "http://127.0.0.1:$PORT/health"; then
+                            READY=1
+                            break
+                        fi
+                        sleep 2
+                    done
+
+                    if [ "$READY" -ne 1 ]; then
+                        cat "$LOG_FILE"
+                        echo "Application health check FAILED"
+                        exit 1
+                    fi
+
+                    echo
+                    echo "Application health check PASSED!"
+                '''
+            }
+        }
+
     }
 
     post {
