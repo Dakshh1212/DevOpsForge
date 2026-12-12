@@ -11,9 +11,9 @@ pipeline {
     }
 
     environment {
-        APP_NAME = 'devopsforge'
         DEPLOYMENT_NAME = 'devopsforge'
         CONTAINER_NAME = 'devopsforge'
+        DOCKERHUB_REPO = 'daksh1212/devopsforge'
     }
 
     stages {
@@ -31,32 +31,14 @@ pipeline {
                     set -eu
 
                     echo "===== ENVIRONMENT CHECK ====="
-
-                    echo "Operating System:"
                     uname -a
-
-                    echo "Node:"
                     node --version
-
-                    echo "NPM:"
                     npm --version
-
-                    echo "Git:"
                     git --version
-
-                    echo "Docker:"
                     docker --version
-
-                    echo "Kubectl:"
                     kubectl version --client
-
-                    echo "Minikube:"
                     minikube version
-
-                    echo "Kubernetes Context:"
                     kubectl config current-context
-
-                    echo "Minikube Status:"
                     minikube status
                 '''
             }
@@ -78,10 +60,8 @@ pipeline {
                 dir('application') {
                     sh '''
                         set -eu
-
                         echo "Checking JavaScript syntax..."
                         node --check server.js
-
                         echo "Application validation successful."
                     '''
                 }
@@ -93,19 +73,58 @@ pipeline {
                 sh '''
                     set -eu
 
-                    NEW_IMAGE="devopsforge:${BUILD_NUMBER}"
+                    LOCAL_IMAGE="devopsforge:${BUILD_NUMBER}"
 
-                    echo "Building Docker image: $NEW_IMAGE"
+                    echo "Building Docker image: $LOCAL_IMAGE"
 
                     docker build \
-                        -t "$NEW_IMAGE" \
-                        -t devopsforge:latest \
+                        -t "$LOCAL_IMAGE" \
                         ./application
-
-                    echo "Docker image built successfully."
 
                     docker images devopsforge
                 '''
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        LOCAL_IMAGE="devopsforge:${BUILD_NUMBER}"
+                        REMOTE_IMAGE="${DOCKERHUB_REPO}:${BUILD_NUMBER}"
+
+                        echo "Tagging Docker image..."
+
+                        docker tag "$LOCAL_IMAGE" "$REMOTE_IMAGE"
+                        docker tag "$LOCAL_IMAGE" "${DOCKERHUB_REPO}:latest"
+
+                        echo "Logging in to Docker Hub..."
+
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            --username "$DOCKERHUB_USER" \
+                            --password-stdin
+
+                        echo "Pushing versioned image..."
+
+                        docker push "$REMOTE_IMAGE"
+
+                        echo "Pushing latest image..."
+
+                        docker push "${DOCKERHUB_REPO}:latest"
+
+                        docker logout
+
+                        echo "Docker Hub push successful!"
+                    '''
+                }
             }
         }
 
@@ -114,19 +133,18 @@ pipeline {
                 sh '''
                     set -eu
 
-                    NEW_IMAGE="devopsforge:${BUILD_NUMBER}"
+                    NEW_IMAGE="${DOCKERHUB_REPO}:${BUILD_NUMBER}"
 
                     echo "Checking Minikube..."
-
                     minikube status
 
-                    echo "Loading Docker image into Minikube..."
+                    echo "Loading Docker Hub image into Minikube..."
 
                     minikube image load "$NEW_IMAGE"
 
                     echo "Verifying image inside Minikube..."
 
-                    minikube image ls | grep 'devopsforge'
+                    minikube image ls | grep "$DOCKERHUB_REPO"
 
                     echo "Image loaded successfully."
                 '''
@@ -138,11 +156,9 @@ pipeline {
                 sh '''
                     set -eu
 
-                    NEW_IMAGE="devopsforge:${BUILD_NUMBER}"
+                    NEW_IMAGE="${DOCKERHUB_REPO}:${BUILD_NUMBER}"
 
                     echo "===== KUBERNETES DEPLOYMENT ====="
-
-                    echo "Checking existing deployment..."
 
                     kubectl get deployment "$DEPLOYMENT_NAME"
 
@@ -174,7 +190,7 @@ pipeline {
 
                     echo "===== DEPLOYMENT DETAILS ====="
 
-                    kubectl get deployment "$DEPLOYMENT_NAME"
+                    kubectl get deployment "$DEPLOYMENT_NAME" -o wide
 
                     echo "===== RUNNING PODS ====="
 
@@ -184,10 +200,7 @@ pipeline {
 
                     kubectl get service devopsforge-service
 
-                    echo "=================================="
-                    echo "KUBERNETES DEPLOYMENT SUCCESSFUL"
-                    echo "Image: $NEW_IMAGE"
-                    echo "=================================="
+                    echo "Deployed image: $NEW_IMAGE"
                 '''
             }
         }
@@ -212,17 +225,20 @@ pipeline {
                         wait "$PF_PID" 2>/dev/null || true
                         rm -f "$LOG_FILE"
                     }
+
                     trap cleanup EXIT
 
                     echo "Waiting for application health..."
 
                     READY=0
+
                     for i in $(seq 1 20); do
                         if curl -fsS \
                             "http://127.0.0.1:$PORT/health"; then
                             READY=1
                             break
                         fi
+
                         sleep 2
                     done
 
@@ -237,14 +253,15 @@ pipeline {
                 '''
             }
         }
-
     }
 
     post {
         success {
             echo '''
             SUCCESS: DevOpsForge CI/CD pipeline completed!
-            Docker image built and deployed to Kubernetes.
+            Docker image pushed to Docker Hub.
+            Image deployed to Kubernetes.
+            Application health check passed.
             '''
         }
 
