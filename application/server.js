@@ -6,7 +6,8 @@ app.get("/", (req, res) => {
     res.json({
         project: "DevOpsForge",
         message: "Welcome to DevOpsForge!",
-        status: "Running"
+        status: "Running",
+        version: "2.0"
     });
 });
 

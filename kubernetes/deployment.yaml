@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: devopsforge
+  labels:
+    app: devopsforge
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: devopsforge
+
+  template:
+    metadata:
+      labels:
+        app: devopsforge
+
+    spec:
+      containers:
+        - name: devopsforge
+          image: devopsforge:k8s-v2.1
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 3000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+
